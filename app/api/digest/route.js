@@ -75,7 +75,7 @@ export async function GET(request) {
 
     const map = new Map();
     for (const p of [...trending, ...fresh]) {
-      const k = p.tokenAddress || p.address;
+      const k = p.symbol.toLowerCase();
       if (!map.has(k)) map.set(k, p);
     }
     const all = [...map.values()];
@@ -91,8 +91,13 @@ export async function GET(request) {
     }
     opps = opps.slice(0, 5);
 
-    // Dangers: red tokens people are actually trading.
-    let dangers = all.filter((p) => p.risk.label === "red").sort((a, b) => (b.volume24h || 0) - (a.volume24h || 0));
+    // Dangers: red tokens that real money is flowing through come first.
+    const byVolume = (a, b) => (b.volume24h || 0) - (a.volume24h || 0);
+    const reds = all.filter((p) => p.risk.label === "red");
+    let dangers = [
+      ...reds.filter((p) => (p.volume24h || 0) >= 10000).sort(byVolume),
+      ...reds.filter((p) => (p.volume24h || 0) < 10000).sort(byVolume),
+    ];
     if (dangers.length < 5) {
       const rest = all.filter((p) => !dangers.includes(p)).sort((a, b) => b.risk.score - a.risk.score);
       dangers = [...dangers, ...rest];
@@ -136,4 +141,4 @@ export async function GET(request) {
   } catch (e) {
     return Response.json({ error: e.message || "Could not build the digest." }, { status: 502 });
   }
-  }
+}
