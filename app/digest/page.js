@@ -75,7 +75,7 @@ export async function GET(request) {
 
     const map = new Map();
     for (const p of [...trending, ...fresh]) {
-      const k = p.symbol + "|" + p.name;
+        const k = p.symbol.toLowerCase();
       if (!map.has(k)) map.set(k, p);
     }
     const all = [...map.values()];
