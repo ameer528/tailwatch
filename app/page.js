@@ -26,45 +26,78 @@ const age = (iso) => {
   return Math.round(mins / 1440) + "d old";
 };
 
+const BADGE = {
+  green: { text: "Lower risk", cls: "bg-emerald-400/15 text-emerald-300 border-emerald-400/40" },
+  yellow: { text: "Caution", cls: "bg-amber-400/15 text-amber-300 border-amber-400/40" },
+  red: { text: "High risk", cls: "bg-rose-500/15 text-rose-300 border-rose-500/40" },
+};
+
+const DOT = { ok: "bg-emerald-400", warn: "bg-amber-400", bad: "bg-rose-500" };
+
 function PoolCard({ p }) {
+  const [open, setOpen] = useState(false);
   const cap = p.marketCapUsd ?? p.fdvUsd;
   const up = (p.change24h ?? 0) >= 0;
+  const b = BADGE[p.risk.label];
   return (
-    <a
-      href={`https://www.geckoterminal.com/solana/pools/${p.address}`}
-      target="_blank"
-      rel="noreferrer"
-      className="block rounded-xl border border-white/10 bg-[#141a21] p-4 active:bg-[#1a222b]"
-    >
-      <div className="flex items-center gap-3">
-        {p.image ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={p.image} alt="" className="h-9 w-9 rounded-full bg-white/10" />
-        ) : (
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-sm">
-            {p.symbol.slice(0, 1)}
+    <div className="rounded-xl border border-white/10 bg-[#141a21] p-4">
+      <a
+        href={`https://www.geckoterminal.com/solana/pools/${p.address}`}
+        target="_blank"
+        rel="noreferrer"
+        className="block"
+      >
+        <div className="flex items-center gap-3">
+          {p.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={p.image} alt="" className="h-9 w-9 rounded-full bg-white/10" />
+          ) : (
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-sm">
+              {p.symbol.slice(0, 1)}
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold">{p.name}</div>
+            <div className="text-xs text-slate-400">
+              {p.symbol} · {age(p.createdAt)}
+              {p.dex ? ` · ${p.dex}` : ""}
+            </div>
           </div>
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{p.name}</div>
-          <div className="text-xs text-slate-400">
-            {p.symbol} · {age(p.createdAt)}
-            {p.dex ? ` · ${p.dex}` : ""}
+          <div className="text-right">
+            <div className="font-medium">{price(p.priceUsd)}</div>
+            <div className={"text-xs " + (up ? "text-emerald-400" : "text-rose-400")}>
+              {pct(p.change24h)} 24h
+            </div>
           </div>
         </div>
-        <div className="text-right">
-          <div className="font-medium">{price(p.priceUsd)}</div>
-          <div className={"text-xs " + (up ? "text-emerald-400" : "text-rose-400")}>
-            {pct(p.change24h)} 24h
-          </div>
+        <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+          <Stat label={p.marketCapUsd != null ? "Market cap" : "FDV"} value={usd(cap)} />
+          <Stat label="Liquidity" value={usd(p.liquidityUsd)} />
+          <Stat label="Volume 24h" value={usd(p.volume24h)} />
         </div>
-      </div>
-      <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
-        <Stat label={p.marketCapUsd != null ? "Market cap" : "FDV"} value={usd(cap)} />
-        <Stat label="Liquidity" value={usd(p.liquidityUsd)} />
-        <Stat label="Volume 24h" value={usd(p.volume24h)} />
-      </div>
-    </a>
+      </a>
+
+      <button
+        onClick={() => setOpen(!open)}
+        className={"mt-3 flex w-full items-center justify-between rounded-lg border px-3 py-2 text-sm font-medium " + b.cls}
+      >
+        <span>
+          {b.text} · {p.risk.score}/100
+        </span>
+        <span className="text-xs opacity-80">{open ? "Hide why" : "Why?"}</span>
+      </button>
+
+      {open && (
+        <ul className="mt-3 space-y-2 text-sm text-slate-200">
+          {p.risk.factors.map((f, i) => (
+            <li key={i} className="flex gap-2">
+              <span className={"mt-1.5 h-2 w-2 shrink-0 rounded-full " + DOT[f.level]} />
+              <span>{f.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -136,7 +169,7 @@ export default function Home() {
       </div>
 
       <div className="mt-4 space-y-3">
-        {loading && <p className="text-slate-400">Loading live Solana pools…</p>}
+        {loading && <p className="text-slate-400">Scoring live Solana pools…</p>}
         {error && (
           <p className="rounded-lg bg-rose-500/15 p-3 text-rose-300">
             Could not load pools: {error}
@@ -160,8 +193,8 @@ export default function Home() {
         >
           CoinGecko API
         </a>
-        . Not financial advice.
+        . Risk scores are automated estimates, not financial advice.
       </footer>
     </main>
   );
-        }
+    }
