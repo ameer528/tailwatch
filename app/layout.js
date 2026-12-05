@@ -25,7 +25,10 @@ export default function RootLayout({ children }) {
               Feed
             </Link>
             <Link href="/ask" className="text-slate-300">
-              Ask the agent
+              Ask
+            </Link>
+            <Link href="/digest" className="text-slate-300">
+              Digest
             </Link>
           </div>
         </nav>
@@ -33,4 +36,4 @@ export default function RootLayout({ children }) {
       </body>
     </html>
   );
-    }
+}
