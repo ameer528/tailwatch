@@ -1,3 +1,4 @@
+import Link from "next/link";
 import "./globals.css";
 
 export const metadata = {
@@ -14,7 +15,22 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className="min-h-screen antialiased">{children}</body>
+      <body className="min-h-screen antialiased">
+        <nav className="sticky top-0 z-10 border-b border-white/10 bg-[#0c1014]/90 backdrop-blur">
+          <div className="mx-auto flex max-w-2xl items-center gap-5 px-4 py-3 text-sm">
+            <Link href="/" className="font-bold text-teal-300">
+              Tailwatch
+            </Link>
+            <Link href="/" className="text-slate-300">
+              Feed
+            </Link>
+            <Link href="/ask" className="text-slate-300">
+              Ask the agent
+            </Link>
+          </div>
+        </nav>
+        {children}
+      </body>
     </html>
   );
-}
+    }
