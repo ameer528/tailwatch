@@ -1,10 +1,28 @@
 // Server-side only. The API key lives in the COINGECKO_API_KEY environment variable.
+import { scoreRisk } from "../../../lib/risk";
+
 const BASE = "https://pro-api.coingecko.com/api/v3";
 
 const num = (v) => {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : null;
 };
+
+// Holder data for one token. Cached 5 minutes. Returns null if unavailable.
+async function getTokenInfo(address, headers) {
+  if (!address) return null;
+  try {
+    const res = await fetch(`${BASE}/onchain/networks/solana/tokens/${address}/info`, {
+      headers,
+      next: { revalidate: 300 },
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return json.data?.attributes || null;
+  } catch (e) {
+    return null;
+  }
+}
 
 export async function GET(request) {
   const key = process.env.COINGECKO_API_KEY;
@@ -14,17 +32,14 @@ export async function GET(request) {
       { status: 500 }
     );
   }
+  const headers = { "x-cg-pro-api-key": key, accept: "application/json" };
 
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get("mode") === "trending" ? "trending_pools" : "new_pools";
   const url = `${BASE}/onchain/networks/solana/${mode}?include=base_token,dex&page=1`;
 
   try {
-    const res = await fetch(url, {
-      headers: { "x-cg-pro-api-key": key, accept: "application/json" },
-      // Cache for 60 seconds so we do not burn API credits.
-      next: { revalidate: 60 },
-    });
+    const res = await fetch(url, { headers, next: { revalidate: 60 } });
 
     if (!res.ok) {
       const text = await res.text();
@@ -38,7 +53,7 @@ export async function GET(request) {
     const included = json.included || [];
     const byId = Object.fromEntries(included.map((i) => [i.type + ":" + i.id, i]));
 
-    const pools = (json.data || []).map((p) => {
+    const base = (json.data || []).map((p) => {
       const a = p.attributes || {};
       const rel = p.relationships || {};
       const token = byId["token:" + rel.base_token?.data?.id]?.attributes || {};
@@ -65,8 +80,21 @@ export async function GET(request) {
       };
     });
 
+    // Add a risk score to every pool.
+    const pools = await Promise.all(
+      base.map(async (pool) => {
+        const info = await getTokenInfo(pool.tokenAddress, headers);
+        const risk = scoreRisk({
+          pool,
+          holders: info?.holders || null,
+          verified: info?.gt_verified === true,
+        });
+        return { ...pool, risk };
+      })
+    );
+
     return Response.json({ pools, source: "CoinGecko API", fetchedAt: new Date().toISOString() });
   } catch (e) {
     return Response.json({ error: "Could not reach CoinGecko." }, { status: 502 });
   }
-        }
+}
