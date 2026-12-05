@@ -143,7 +143,7 @@ export default function Home() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-8">
-      <h1 className="text-3xl font-bold tracking-tight">Tailwatch</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Live Solana pools, risk-scored</h1>
       <p className="mt-1 text-slate-300">
         Spot which Solana tokens are real before you buy.
       </p>
