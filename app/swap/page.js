@@ -114,8 +114,8 @@ export default function Swap() {
             </ul>
             {sm && (
               <p className="mt-3 rounded-lg bg-black/25 p-3 text-xs text-slate-300">
-                Top {sm.tradersChecked} traders: {sm.profitableTraders} profitable, {sm.profitableAndStillHolding} still
-                holding, {sm.netBuyers} net buyers.
+                               Top {sm.tradersChecked} traders: {sm.profitableTraders} profitable,{" "}
+                {sm.profitableNetBuyers} profitable and still net buying, {sm.netBuyers} net buyers overall.
               </p>
             )}
           </div>
