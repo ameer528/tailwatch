@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 const usd = (n) => {
   if (n == null) return "n/a";
@@ -77,15 +78,23 @@ function PoolCard({ p }) {
         </div>
       </a>
 
-      <button
-        onClick={() => setOpen(!open)}
-        className={"mt-3 flex w-full items-center justify-between rounded-lg border px-3 py-2 text-sm font-medium " + b.cls}
-      >
-        <span>
-          {b.text} · {p.risk.score}/100
-        </span>
-        <span className="text-xs opacity-80">{open ? "Hide why" : "Why?"}</span>
-      </button>
+      <div className="mt-3 flex gap-2">
+        <button
+          onClick={() => setOpen(!open)}
+          className={"flex min-w-0 flex-1 items-center justify-between rounded-lg border px-3 py-2 text-sm font-medium " + b.cls}
+        >
+          <span>
+            {b.text} · {p.risk.score}/100
+          </span>
+          <span className="text-xs opacity-80">{open ? "Hide why" : "Why?"}</span>
+        </button>
+        <Link
+          href={`/swap?pool=${p.address}`}
+          className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-sm font-medium"
+        >
+          Check & swap
+        </Link>
+      </div>
 
       {open && (
         <ul className="mt-3 space-y-2 text-sm text-slate-200">
@@ -143,7 +152,7 @@ export default function Home() {
 
   return (
     <main className="mx-auto max-w-2xl px-4 pb-16 pt-8">
-          <h1 className="text-3xl font-bold tracking-tight">Live Solana pools, risk-scored</h1>
+      <h1 className="text-3xl font-bold tracking-tight">Live Solana pools, risk-scored</h1>
       <p className="mt-1 text-slate-300">
         Spot which Solana tokens are real before you buy.
       </p>
@@ -197,4 +206,4 @@ export default function Home() {
       </footer>
     </main>
   );
-    }
+                }
