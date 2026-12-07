@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 const usd = (n) => {
   if (n == null) return "n/a";
@@ -124,6 +125,34 @@ export default function Home() {
   const [pools, setPools] = useState([]);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("all");
+  const [addr, setAddr] = useState("");
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookupErr, setLookupErr] = useState(null);
+  const router = useRouter();
+
+  async function checkToken() {
+    const address = addr.trim();
+    if (address.length < 32) {
+      setLookupErr("That does not look like a Solana address.");
+      return;
+    }
+    setLookupBusy(true);
+    setLookupErr(null);
+    try {
+      const res = await fetch(`/api/lookup?address=${encodeURIComponent(address)}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Lookup failed");
+      router.push(`/swap?pool=${json.poolAddress}`);
+    } catch (e) {
+      setLookupErr(e.message);
+      setLookupBusy(false);
+    }
+  }
+
+  const counts = { all: pools.length, green: 0, yellow: 0, red: 0 };
+  pools.forEach((p) => counts[p.risk.label]++);
+  const shown = filter === "all" ? pools : pools.filter((p) => p.risk.label === filter);
 
   useEffect(() => {
     let alive = true;
@@ -157,7 +186,36 @@ export default function Home() {
         Spot which Solana tokens are real before you buy.
       </p>
 
-      <div className="mt-6 flex gap-2">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          checkToken();
+        }}
+        className="mt-5 rounded-xl border border-white/10 bg-[#141a21] p-3"
+      >
+        <label className="text-sm font-medium">Check any Solana token</label>
+        <div className="mt-2 flex gap-2">
+          <input
+            value={addr}
+            onChange={(e) => setAddr(e.target.value)}
+            placeholder="Paste a token address"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm outline-none focus:border-teal-300"
+          />
+          <button
+            type="submit"
+            disabled={lookupBusy}
+            className="rounded-lg bg-teal-300 px-4 py-2 text-sm font-semibold text-slate-900 disabled:opacity-50"
+          >
+            {lookupBusy ? "Checking…" : "Check"}
+          </button>
+        </div>
+        {lookupErr && <p className="mt-2 text-sm text-rose-300">{lookupErr}</p>}
+      </form>
+
+      <div className="mt-5 flex gap-2">
         {[
           ["new", "New pools"],
           ["trending", "Trending"],
@@ -177,6 +235,27 @@ export default function Home() {
         ))}
       </div>
 
+      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+        {[
+          ["all", "All", "border-white/20 text-slate-200"],
+          ["green", "Lower risk", "border-emerald-400/40 text-emerald-300"],
+          ["yellow", "Caution", "border-amber-400/40 text-amber-300"],
+          ["red", "High risk", "border-rose-500/40 text-rose-300"],
+        ].map(([key, label, cls]) => (
+          <button
+            key={key}
+            onClick={() => setFilter(key)}
+            className={
+              "rounded-full border px-3 py-1.5 font-medium " +
+              cls +
+              (filter === key ? " bg-white/10" : "")
+            }
+          >
+            {label} · {counts[key]}
+          </button>
+        ))}
+      </div>
+
       <div className="mt-4 space-y-3">
         {loading && <p className="text-slate-400">Scoring live Solana pools…</p>}
         {error && (
@@ -187,7 +266,10 @@ export default function Home() {
         {!loading && !error && pools.length === 0 && (
           <p className="text-slate-400">No pools returned. Try again in a minute.</p>
         )}
-        {pools.map((p) => (
+        {!loading && !error && pools.length > 0 && shown.length === 0 && (
+          <p className="text-slate-400">No tokens match this filter right now.</p>
+        )}
+        {shown.map((p) => (
           <PoolCard key={p.id} p={p} />
         ))}
       </div>
@@ -206,4 +288,4 @@ export default function Home() {
       </footer>
     </main>
   );
-                }
+            }
