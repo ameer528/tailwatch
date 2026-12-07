@@ -1,15 +1,7 @@
-import { getScoredPools, getSmartMoney } from "../../../lib/cg";
+import { getScoredPools } from "../../../lib/cg";
+import { generateText } from "../../../lib/gemini";
 
 export const maxDuration = 30;
-
-// Tried in order. You can force one by setting GEMINI_MODEL in Vercel.
-const MODELS = [
-  process.env.GEMINI_MODEL,
-  "gemini-3.8-flash",
-  "gemini-3.7-flash",
-  "gemini-3.6-flash",
-  "gemini-3.5-flash-lite",
-].filter(Boolean);
 
 const SYSTEM = `You are Tailwatch, an analyst for the long tail of Solana tokens.
 You answer ONLY from the DATA the user message provides. It is a live snapshot from the CoinGecko API: newly created pools (roughly the last 48 hours) and currently trending pools. It has no weekly history. If a question needs data that is not there (for example "this week"), say so in one sentence, then answer with what the snapshot shows.
@@ -17,8 +9,8 @@ Rules:
 - Never invent tokens, numbers or wallets. Only use values in the DATA.
 - "capUsd" is market cap when capType is "market cap", otherwise it is FDV. Say which one you used.
 - riskScore runs 0 (safest) to 100 (riskiest). riskLabel is green, yellow or red.
-- "smartMoney" shows how the top 10 traders of that token are doing. If it is missing for a token, do not claim anything about smart money for it.
-- Cite evidence inline with numbers, for example: SYMBOL: cap $1.2M, liquidity $80K, risk 22/100, 4 of 10 top traders profitable.
+- "smartMoney" describes the top 10 traders of that token by realized profit: profitableTraders (made a profit), profitableNetBuyers (profitable and have bought more than they sold, a sign of accumulating) and netBuyers (all traders who bought more than they sold). If smartMoney is missing for a token, do not claim anything about smart money for it.
+- Cite evidence inline with numbers, for example: SYMBOL: cap $1.2M, liquidity $80K, risk 22/100, 4 of 10 top traders profitable and net buying.
 - If nothing matches, say so plainly and suggest the closest options.
 - Plain text only. No markdown symbols such as asterisks or hashes. Use short lines starting with a dash.
 - Maximum 170 words. End with: Not financial advice.`;
@@ -42,51 +34,11 @@ function toEvidence(p) {
     riskLabel: p.risk.label,
     mainRisks: p.risk.factors.slice(0, 3).map((f) => f.text),
     listedAs: [p.source],
+    smartMoney: p.smartMoney || undefined,
   };
 }
 
-async function askGemini(question, evidence) {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return null;
-  const body = {
-    systemInstruction: { parts: [{ text: SYSTEM }] },
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            text: `DATA (${new Date().toISOString()}):\n${JSON.stringify(evidence)}\n\nQUESTION: ${question}`,
-          },
-        ],
-      },
-    ],
-    generationConfig: { temperature: 0.3, maxOutputTokens: 1500 },
-  };
-  for (const model of MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify(body),
-        }
-      );
-      if (!res.ok) continue;
-      const json = await res.json();
-      const text = (json.candidates?.[0]?.content?.parts || [])
-        .map((p) => p.text || "")
-        .join("")
-        .trim();
-      if (text) return text;
-    } catch (e) {
-      // try the next model
-    }
-  }
-  return null;
-}
-
-// Used when the free AI quota is used up. No AI, just the data.
+// Used when the free AI quota is used up or too slow. No AI, just the data.
 function fallbackAnswer(question, evidence) {
   let list = evidence;
   const m = question.match(/under\s*\$?\s*([\d.]+)\s*(k|m|b)?/i);
@@ -134,19 +86,13 @@ export async function POST(request) {
     }
     const evidence = [...map.values()];
 
-    // Only look up trader data when the question is about wallets.
-    if (/smart|whale|trader|accumulat|wallet|insider|profitable/i.test(question)) {
-      const candidates = evidence
-        .filter((e) => (e.liquidityUsd || 0) >= 10000 && e.tokenAddress)
-        .sort((a, b) => b.liquidityUsd - a.liquidityUsd)
-        .slice(0, 10);
-      const results = await Promise.all(candidates.map((c) => getSmartMoney(c.tokenAddress)));
-      candidates.forEach((c, i) => {
-        if (results[i]) c.smartMoney = results[i];
-      });
-    }
-
-    let answer = await askGemini(question, evidence);
+    // The AI gets at most 10 seconds, so the page can never hang.
+    let answer = await generateText(
+      SYSTEM,
+      `DATA (${new Date().toISOString()}):\n${JSON.stringify(evidence)}\n\nQUESTION: ${question}`,
+      1500,
+      10000
+    );
     const usedAI = !!answer;
     if (!answer) answer = fallbackAnswer(question, evidence);
 
@@ -166,4 +112,4 @@ export async function POST(request) {
   } catch (e) {
     return Response.json({ error: e.message || "Something went wrong." }, { status: 502 });
   }
-                                                                                                   }
+}
