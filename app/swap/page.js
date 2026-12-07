@@ -25,7 +25,7 @@ export default function Swap() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [ack, setAck] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState("loading");
   const started = useRef(false);
 
   useEffect(() => {
@@ -47,20 +47,36 @@ export default function Swap() {
   const allowed = label === "green" || (label === "yellow" && ack);
 
   // Start the Jupiter swap box only when the risk gate lets the person through.
+  // We check every half second until Jupiter's script has loaded (up to 10 seconds).
   useEffect(() => {
-    if (!allowed || !ready || started.current || !data) return;
-    if (typeof window === "undefined" || !window.Jupiter) return;
-    started.current = true;
-    window.Jupiter.init({
-      displayMode: "integrated",
-      integratedTargetId: "jupiter-plugin",
-      formProps: {
-        initialInputMint: SOL,
-        initialOutputMint: data.token.mint,
-        fixedMint: data.token.mint,
-      },
-    });
-  }, [allowed, ready, data]);
+    if (!allowed || !data || started.current) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries++;
+      if (window.Jupiter && document.getElementById("jupiter-plugin")) {
+        clearInterval(timer);
+        started.current = true;
+        try {
+          window.Jupiter.init({
+            displayMode: "integrated",
+            integratedTargetId: "jupiter-plugin",
+            formProps: {
+              initialInputMint: SOL,
+              initialOutputMint: data.token.mint,
+              fixedMint: data.token.mint,
+            },
+          });
+          setStatus("ready");
+        } catch (e) {
+          setStatus("failed");
+        }
+      } else if (tries > 20) {
+        clearInterval(timer);
+        setStatus("failed");
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [allowed, data]);
 
   const b = label ? BADGE[label] : null;
   const sm = data?.smartMoney;
@@ -70,7 +86,7 @@ export default function Swap() {
       <Script
         src="https://plugin.jup.ag/plugin-v1.js"
         strategy="afterInteractive"
-        onReady={() => setReady(true)}
+        onError={() => setStatus("failed")}
       />
       <Link href="/" className="text-sm text-slate-400">
         ← Back to feed
@@ -114,7 +130,7 @@ export default function Swap() {
             </ul>
             {sm && (
               <p className="mt-3 rounded-lg bg-black/25 p-3 text-xs text-slate-300">
-                               Top {sm.tradersChecked} traders: {sm.profitableTraders} profitable,{" "}
+                Top {sm.tradersChecked} traders: {sm.profitableTraders} profitable,{" "}
                 {sm.profitableNetBuyers} profitable and still net buying, {sm.netBuyers} net buyers overall.
               </p>
             )}
@@ -163,7 +179,22 @@ export default function Swap() {
                 Connect your Solana wallet inside the box below. On a phone, open this page inside your wallet app’s
                 browser (Phantom or Solflare) for the smoothest connection. Swaps are powered by Jupiter.
               </p>
-              <div id="jupiter-plugin" className="min-h-[420px] overflow-hidden rounded-xl" />
+              {status === "loading" && <p className="mb-2 text-sm text-slate-400">Loading the Jupiter swap box…</p>}
+              {status === "failed" && (
+                <p className="mb-2 rounded-lg bg-amber-400/10 p-3 text-sm text-amber-300">
+                  The swap box could not load here. Your browser or an ad blocker may be blocking it. Use the button
+                  below instead.
+                </p>
+              )}
+              <div id="jupiter-plugin" className="min-h-[200px] overflow-hidden rounded-xl" />
+              <a
+                href={`https://jup.ag/swap/SOL-${data.token.mint}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 block rounded-xl bg-teal-300 px-4 py-3 text-center text-sm font-semibold text-slate-900"
+              >
+                Open this swap on Jupiter
+              </a>
             </div>
           )}
         </>
@@ -178,4 +209,4 @@ export default function Swap() {
       </footer>
     </main>
   );
-          }
+      }
