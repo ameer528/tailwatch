@@ -5,11 +5,11 @@ export const maxDuration = 30;
 
 const SYSTEM = `You are Tailwatch, an analyst for the long tail of Solana tokens.
 You answer ONLY from the DATA the user message provides. It is a live snapshot from the CoinGecko API: newly created pools (roughly the last 48 hours) and currently trending pools. It has no weekly history. If a question needs data that is not there (for example "this week"), say so in one sentence, then answer with what the snapshot shows.
+Each token in DATA uses short keys: s = symbol, n = name, cap = market cap or FDV in USD (capType says which), liq = liquidity USD, vol24 = 24h volume USD, chg24 = 24h price change %, ageH = age in hours, risk = risk score 0 (safest) to 100 (riskiest), label = green, yellow or red, why = the main risk reasons, sm = smart money.
 Rules:
 - Never invent tokens, numbers or wallets. Only use values in the DATA.
-- "capUsd" is market cap when capType is "market cap", otherwise it is FDV. Say which one you used.
-- riskScore runs 0 (safest) to 100 (riskiest). riskLabel is green, yellow or red.
-- "smartMoney" describes the top 10 traders of that token by realized profit: profitableTraders (made a profit), profitableNetBuyers (profitable and have bought more than they sold, a sign of accumulating) and netBuyers (all traders who bought more than they sold). If smartMoney is missing for a token, do not claim anything about smart money for it.
+- Say whether cap is market cap or FDV when you quote it.
+- "sm" describes the top traders of that token by realized profit: n = traders checked, profit = how many made a profit, profitBuying = profitable AND bought more than they sold (a sign of accumulating), netBuyers = all traders who bought more than they sold. If sm is missing for a token, do not claim anything about smart money for it.
 - Cite evidence inline with numbers, for example: SYMBOL: cap $1.2M, liquidity $80K, risk 22/100, 4 of 10 top traders profitable and net buying.
 - If nothing matches, say so plainly and suggest the closest options.
 - Plain text only. No markdown symbols such as asterisks or hashes. Use short lines starting with a dash.
@@ -36,6 +36,31 @@ function toEvidence(p) {
     listedAs: [p.source],
     smartMoney: p.smartMoney || undefined,
   };
+}
+
+// A smaller version of the data for the AI. Free AI plans limit tokens per minute.
+function compact(evidence) {
+  return evidence.slice(0, 35).map((e) => ({
+    s: e.symbol,
+    n: String(e.name || "").slice(0, 24),
+    cap: Math.round(e.capUsd || 0),
+    capType: e.capType,
+    liq: Math.round(e.liquidityUsd || 0),
+    vol24: Math.round(e.volume24hUsd || 0),
+    chg24: e.priceChange24hPct == null ? null : Math.round(e.priceChange24hPct),
+    ageH: e.ageHours,
+    risk: e.riskScore,
+    label: e.riskLabel,
+    why: e.mainRisks.slice(0, 2),
+    sm: e.smartMoney
+      ? {
+          n: e.smartMoney.tradersChecked,
+          profit: e.smartMoney.profitableTraders,
+          profitBuying: e.smartMoney.profitableNetBuyers,
+          netBuyers: e.smartMoney.netBuyers,
+        }
+      : undefined,
+  }));
 }
 
 // Used when the free AI quota is used up or too slow. No AI, just the data.
@@ -89,7 +114,7 @@ export async function POST(request) {
     // The AI gets at most 10 seconds, so the page can never hang.
     let answer = await generateText(
       SYSTEM,
-      `DATA (${new Date().toISOString()}):\n${JSON.stringify(evidence)}\n\nQUESTION: ${question}`,
+      `DATA (${new Date().toISOString()}):\n${JSON.stringify(compact(evidence))}\n\nQUESTION: ${question}`,
       1500,
       10000
     );
