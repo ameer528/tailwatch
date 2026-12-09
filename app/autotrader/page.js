@@ -3,20 +3,30 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 
 const KEY = 'tailwatch_autotrader_v1';
 const DEFAULTS = {
-  settings: { maxRisk: 34, minLiq: 50000, tp: 30, sl: 15, size: 100, maxOpen: 5, on: true },
+  settings: { maxRisk: 54, minLiq: 10000, tp: 30, sl: 15, size: 100, maxOpen: 5, on: true },
   cash: 1000,
   positions: [],
   history: [],
+  log: [],
+};
+
+const PRESETS = {
+  Safe: { maxRisk: 34, minLiq: 50000 },
+  Balanced: { maxRisk: 54, minLiq: 10000 },
+  Aggressive: { maxRisk: 70, minLiq: 5000 },
 };
 
 const money = (n) => '$' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const pct = (n) => (n >= 0 ? '+' : '') + Number(n || 0).toFixed(1) + '%';
+const clock = () => new Date().toLocaleTimeString();
 
 export default function Autotrader() {
   const [s, setS] = useState(DEFAULTS);
   const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState('Waiting for first scan...');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('Starting...');
   const ref = useRef(DEFAULTS);
+  const running = useRef(false);
 
   const save = useCallback((next) => {
     ref.current = next;
@@ -37,32 +47,40 @@ export default function Autotrader() {
     setReady(true);
   }, []);
 
-  const scan = useCallback(async () => {
+  const scan = useCallback(async (manual) => {
+    if (running.current) return;
     const cur = ref.current;
-    if (!cur.settings.on) { setStatus('Paused.'); return; }
+    if (!cur.settings.on && !manual) { setStatus('Paused. Tap Start to resume.'); return; }
+    running.current = true;
+    setBusy(true);
+    setStatus('Scanning the live feed...');
     try {
       const r = await fetch('/api/pools', { cache: 'no-store' });
       const d = await r.json();
       const pools = d.pools || [];
-      if (!pools.length) { setStatus('No data from the feed.'); return; }
+      if (!pools.length) { setStatus(clock() + ': the feed returned no tokens.'); return; }
       const st = cur.settings;
       const byAddr = {};
       pools.forEach((p) => { byAddr[p.address] = p; });
       let cash = cur.cash;
       const history = [...cur.history];
+      const log = [...(cur.log || [])];
       const positions = [];
+      let closed = 0;
 
       for (const p of cur.positions) {
         const pool = byAddr[p.address];
         const price = pool && pool.priceUsd > 0 ? pool.priceUsd : p.last;
         const ret = (price / p.entry - 1) * 100;
         let reason = null;
-        if (ret >= st.tp) reason = 'Take profit';
-        else if (ret <= -st.sl) reason = 'Stop loss';
-        else if (pool && pool.risk && pool.risk.label === 'red') reason = 'Risk turned red';
+        if (ret >= st.tp) reason = 'Take profit hit';
+        else if (ret <= -st.sl) reason = 'Stop loss hit';
+        else if (pool && pool.risk && pool.risk.label === 'red') reason = 'Risk score turned red';
         if (reason) {
           cash += p.size * (price / p.entry);
           history.unshift({ ...p, last: price, ret, reason, closedAt: Date.now() });
+          log.unshift(clock() + ' SOLD ' + p.symbol + ' (' + pct(ret) + '): ' + reason);
+          closed++;
         } else {
           positions.push({ ...p, last: price });
         }
@@ -96,24 +114,33 @@ export default function Autotrader() {
           liq: p.liquidityUsd,
           openedAt: Date.now(),
         });
+        log.unshift(clock() + ' BOUGHT ' + p.symbol + ' for ' + money(st.size)
+          + ' (risk ' + p.risk.score + ', liquidity ' + money(p.liquidityUsd) + ')');
       }
 
-      save({ ...cur, cash, positions, history: history.slice(0, 50) });
-      setStatus('Last scan ' + new Date().toLocaleTimeString() + '. Checked ' + pools.length
-        + ' tokens, opened ' + opened + '.');
+      save({ ...cur, cash, positions, history: history.slice(0, 50), log: log.slice(0, 30) });
+      setStatus(clock() + ': checked ' + pools.length + ' tokens. '
+        + picks.length + ' passed your rules. Bought ' + opened + ', sold ' + closed + '.');
     } catch (e) {
-      setStatus('Scan failed. Will retry in 60 seconds.');
+      setStatus(clock() + ': scan failed. Check your connection. Retrying in 60 seconds.');
+    } finally {
+      running.current = false;
+      setBusy(false);
     }
   }, [save]);
 
   useEffect(() => {
     if (!ready) return;
-    scan();
-    const id = setInterval(scan, 60000);
+    scan(false);
+    const id = setInterval(() => scan(false), 60000);
     return () => clearInterval(id);
   }, [ready, scan]);
 
   const setSetting = (k, v) => save({ ...ref.current, settings: { ...ref.current.settings, [k]: v } });
+  const applyPreset = (name) => {
+    save({ ...ref.current, settings: { ...ref.current.settings, ...PRESETS[name] } });
+    scan(true);
+  };
   const reset = () => {
     if (window.confirm('Reset the simulation to $1,000?')) {
       save({ ...DEFAULTS, settings: ref.current.settings });
@@ -162,9 +189,23 @@ export default function Autotrader() {
         </div>
       </div>
 
-      <p className="mt-3 text-xs text-gray-500">{status}</p>
+      <div className="mt-3 rounded-lg border border-gray-700 bg-[#141a21] px-3 py-2 text-xs text-gray-300">
+        {status}
+      </div>
 
       <section className="mt-4 rounded-xl bg-[#141a21] p-4">
+        <div className="mb-3 flex gap-2">
+          {Object.keys(PRESETS).map((n) => (
+            <button
+              key={n}
+              onClick={() => applyPreset(n)}
+              disabled={busy}
+              className="flex-1 rounded-lg border border-gray-600 px-2 py-2 text-xs"
+            >
+              {n}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-2 gap-3">
           {field('Max risk score (0-100)', 'maxRisk')}
           {field('Min liquidity ($)', 'minLiq', 1000)}
@@ -180,8 +221,12 @@ export default function Autotrader() {
           >
             {s.settings.on ? 'Pause' : 'Start'}
           </button>
-          <button onClick={scan} className="rounded-lg border border-gray-600 px-4 py-2 text-sm">
-            Scan now
+          <button
+            onClick={() => scan(true)}
+            disabled={busy}
+            className="rounded-lg border border-gray-600 px-4 py-2 text-sm disabled:opacity-50"
+          >
+            {busy ? 'Scanning...' : 'Scan now'}
           </button>
           <button onClick={reset} className="rounded-lg border border-gray-600 px-4 py-2 text-sm">
             Reset
@@ -225,10 +270,16 @@ export default function Autotrader() {
         </div>
       ))}
 
+      <h2 className="mt-6 text-sm font-semibold text-gray-300">Agent log</h2>
+      {(s.log || []).length === 0 && <p className="mt-2 text-sm text-gray-500">No decisions yet.</p>}
+      {(s.log || []).map((l, i) => (
+        <div key={i} className="mt-1 text-xs text-gray-400">{l}</div>
+      ))}
+
       <p className="mt-8 text-center text-xs text-gray-500">
         Simulation only. Not financial advice. Data by{' '}
         <a href="https://www.coingecko.com/en/api" className="underline">CoinGecko API</a>
       </p>
     </main>
   );
-        }
+  }
